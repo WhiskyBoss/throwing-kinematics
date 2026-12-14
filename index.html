@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>投擲運動學 Throwing Kinematics</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:#1a1207;color:#fdf3e3}
+header{padding:20px 16px 8px;max-width:1080px;margin:auto}h1{margin:0;font-size:clamp(24px,5vw,40px)}h1 span{color:#fbbf24;font-size:.55em;display:block;letter-spacing:.08em}
+.sub{color:#e7cf9f;line-height:1.6}.badge{display:inline-block;background:#3a2708;border:1px solid #92600f;border-radius:999px;padding:3px 10px;font-size:13px;color:#fcd34d}
+main{max-width:1080px;margin:auto;padding:12px 16px 28px;display:grid;gap:14px}
+@media(min-width:860px){main{grid-template-columns:350px 1fr}}
+.card{background:#2a1c0a;border:1px solid #5c3d10;border-radius:16px;padding:16px}
+label{display:block;font-size:14px;margin:12px 0 4px;color:#f5e3bb}label b{float:right;color:#fbbf24}
+input[type=range]{width:100%;accent-color:#f59e0b}select,button{width:100%;padding:10px;border-radius:10px;border:1px solid #92600f;background:#1f1506;color:#fdf3e3;font-size:15px}
+button{background:#b45309;cursor:pointer;margin-top:10px}button:hover{background:#d97706}
+canvas{width:100%;height:auto;display:block;background:linear-gradient(#31200a,#1c1206);border-radius:12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:12px}
+.stat{background:#1f1506;border:1px solid #5c3d10;border-radius:12px;padding:10px}.stat small{color:#c9a86a;display:block}.stat strong{font-size:22px;color:#fbbf24}
+.note{font-size:13px;color:#e7cf9f;line-height:1.7}footer{max-width:1080px;margin:auto;padding:0 16px 30px;color:#c9a86a;font-size:13px;line-height:1.7}
+.chk{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:14px}.chk input{width:18px;height:18px;accent-color:#f59e0b}
+</style></head><body>
+<header><h1>投擲運動學<span>THROWING KINEMATICS</span></h1>
+<p class="sub">動力鏈（kinetic chain）由近端到遠端依序加速：髖部 → 軀幹 → 手臂 → 手腕。每個環節的峰值時機若錯位，能量傳遞打折，出手速度下降，拋射距離立刻縮水。調整各環節時機誤差，看看「順序」值多少公尺。</p>
+<span class="badge">教學示意模型</span></header>
+<main>
+<section class="card"><h2>控制</h2>
+<label>項目預設</label>
+<select id="preset"><option value="shot">鉛球推擲</option><option value="javelin">標槍</option><option value="baseball">棒球投球（距離示意）</option><option value="discus">鐵餅</option></select>
+<label>出手角度 <b id="angleV"></b></label><input id="angle" type="range" min="5" max="70" step="0.5" value="42">
+<label>出手高度 <b id="heightV"></b></label><input id="height" type="range" min="0" max="2.6" step="0.05" value="2.1">
+<label>基礎出手速度（無鏈加成） <b id="baseV"></b></label><input id="baseSpeed" type="range" min="2" max="20" step="0.5" value="6">
+<h3>各環節時機誤差（ms，0 = 最佳順序）</h3>
+<label>🦵 髖部 <b id="hipV"></b></label><input id="hipErr" type="range" min="-120" max="120" step="5" value="0">
+<label>🧍 軀幹 <b id="trunkV"></b></label><input id="trunkErr" type="range" min="-120" max="120" step="5" value="0">
+<label>💪 手臂 <b id="armV"></b></label><input id="armErr" type="range" min="-120" max="120" step="5" value="0">
+<label>✋ 手腕 <b id="wristV"></b></label><input id="wristErr" type="range" min="-120" max="120" step="5" value="0">
+<label class="chk"><input id="airDrag" type="checkbox"> 計入空氣阻力（數值積分）</label>
+<button id="perfectBtn" type="button">🎯 一鍵最佳順序</button>
+<button id="messBtn" type="button">🎲 隨機打亂時機</button>
+<p class="note">近端→遠端峰值依序出現（髖最早、手腕最晚）時傳遞效率最高；若手臂比軀幹先到峰值（順序顛倒），模型額外扣分。</p>
+</section>
+<section class="card"><h2>拋射軌跡</h2>
+<canvas id="cv" width="720" height="380"></canvas>
+<div class="stats">
+<div class="stat"><small>出手速度</small><strong id="relSpeed">–</strong> m/s</div>
+<div class="stat"><small>距離</small><strong id="range">–</strong> m</div>
+<div class="stat"><small>最佳順序距離</small><strong id="bestRange">–</strong> m</div>
+<div class="stat"><small>時機損失</small><strong id="loss">–</strong> m</div>
+<div class="stat"><small>飛行時間</small><strong id="flight">–</strong> s</div>
+<div class="stat"><small>最高點</small><strong id="apex">–</strong> m</div>
+<div class="stat"><small>鏈傳遞效率</small><strong id="eff">–</strong></div>
+<div class="stat"><small>此高度最佳角度</small><strong id="optAngle">–</strong>°</div>
+</div>
+<p class="note" id="verdict"></p>
+<h3>環節峰值時序（示意）</h3><canvas id="chart" width="720" height="190"></canvas>
+<p class="note">模型：出手速度 = 基礎速度 + Σ 環節貢獻 × exp(−誤差²/2σ²)，σ=55 ms；峰值順序顛倒再乘 0.92／次。無空氣阻力時距離用解析解 R=(v·cosθ/g)(v·sinθ+√((v·sinθ)²+2gh))；開啟空氣阻力則以 RK 步進積分（示意阻力係數）。</p>
+</section></main>
+<footer>免責聲明：非營利教育用途，教學示意模型，非醫療建議。環節貢獻與時機懲罰皆為示意參數，不代表任何運動員的實測數據或訓練處方。</footer>
+<script>
+(function(){
+"use strict";
+var G=9.81;
+var SEGMENTS=[
+ {key:'hip',name:'髖部',contribution:2.2,peakMs:0,color:'#f87171'},
+ {key:'trunk',name:'軀幹',contribution:3.0,peakMs:45,color:'#fb923c'},
+ {key:'arm',name:'手臂',contribution:3.6,peakMs:95,color:'#facc15'},
+ {key:'wrist',name:'手腕',contribution:1.8,peakMs:140,color:'#4ade80'}
+];
+var PRESETS={
+ shot:{angle:42,height:2.1,baseSpeed:6,scale:1,label:'鉛球'},
+ javelin:{angle:36,height:1.9,baseSpeed:14,scale:1.7,label:'標槍'},
+ baseball:{angle:38,height:1.8,baseSpeed:22,scale:1.9,label:'棒球'},
+ discus:{angle:35,height:1.7,baseSpeed:12,scale:1.5,label:'鐵餅'}
+};
+function timingFactor(errMs,sigma){sigma=sigma||55;return Math.exp(-(errMs*errMs)/(2*sigma*sigma));}
+function releaseSpeed(p){
+  var errors=p.errors||{hip:0,trunk:0,arm:0,wrist:0}, scale=p.scale||1;
+  var chain=0,maxChain=0,peaks=[];
+  SEGMENTS.forEach(function(s){
+    var err=errors[s.key]||0;
+    chain+=s.contribution*scale*timingFactor(err);
+    maxChain+=s.contribution*scale;
+    peaks.push(s.peakMs+err);
+  });
+  var inversions=0;
+  for(var i=1;i<peaks.length;i++)if(peaks[i]<=peaks[i-1])inversions++;
+  var orderPenalty=Math.pow(0.92,inversions);
+  var speed=(p.baseSpeed+chain)*orderPenalty;
+  var best=p.baseSpeed+maxChain;
+  return {speed:speed,bestSpeed:best,chain:chain,maxChain:maxChain,
+    efficiency:best>0?speed/best:0,inversions:inversions,peaks:peaks};
+}
+function projectileRange(v,angleDeg,h,g){
+  g=g||G;h=h||0;var a=angleDeg*Math.PI/180;
+  var vx=v*Math.cos(a),vy=v*Math.sin(a);
+  return (vx/g)*(vy+Math.sqrt(vy*vy+2*g*h));
+}
+function flightTime(v,angleDeg,h,g){
+  g=g||G;h=h||0;var vy=v*Math.sin(angleDeg*Math.PI/180);
+  return (vy+Math.sqrt(vy*vy+2*g*h))/g;
+}
+function apexHeight(v,angleDeg,h,g){
+  g=g||G;var vy=v*Math.sin(angleDeg*Math.PI/180);
+  return (h||0)+vy*vy/(2*g);
+}
+function optimalAngle(v,h,g){
+  var best={angle:45,range:-1};
+  for(var a=1;a<=80;a+=0.25){var r=projectileRange(v,a,h,g);
+    if(r>best.range)best={angle:a,range:r};}
+  return best;
+}
+function trajectory(p){
+  // numeric integration, optional quadratic air drag (schematic k)
+  var a=p.angle*Math.PI/180,x=0,y=p.height,vx=p.speed*Math.cos(a),vy=p.speed*Math.sin(a);
+  var k=p.airDrag?0.0045:0,dt=0.01,t=0,pts=[{x:0,y:y,t:0}],apex=y;
+  while(y>=0&&t<30){
+    var sp=Math.hypot(vx,vy);
+    vx+=-k*sp*vx*dt;vy+=(-G-k*sp*vy)*dt;x+=vx*dt;y+=vy*dt;t+=dt;
+    apex=Math.max(apex,y);
+    if(pts.length===0||t-pts[pts.length-1].t>=0.04)pts.push({x:x,y:Math.max(0,y),t:t});
+  }
+  // linear interpolation of landing x
+  var prev=pts[pts.length-2]||pts[0],last=pts[pts.length-1];
+  var range=last.x;
+  if(last.y>0&&prev.y!==last.y)range=prev.x+(last.x-prev.x)*(prev.y/(prev.y-last.y));
+  return {points:pts,range:range,flightTime:t,apex:apex};
+}
+function simulateThrow(p){
+  var rel=releaseSpeed(p);
+  var traj=trajectory({speed:rel.speed,angle:p.angle,height:p.height,airDrag:p.airDrag});
+  var bestTraj=trajectory({speed:rel.bestSpeed,angle:p.angle,height:p.height,airDrag:p.airDrag});
+  return {release:rel,range:traj.range,bestRange:bestTraj.range,loss:bestTraj.range-traj.range,
+    flightTime:traj.flightTime,apex:traj.apex,points:traj.points,
+    analyticRange:projectileRange(rel.speed,p.angle,p.height),
+    optimal:optimalAngle(rel.speed,p.height)};
+}
+var state={preset:'shot',angle:42,height:2.1,baseSpeed:6,scale:1,airDrag:false,
+  errors:{hip:0,trunk:0,arm:0,wrist:0},result:null,animT:0,playing:true};
+function $(id){return document.getElementById(id);}
+function ctxOf(c){try{return c&&c.getContext?c.getContext('2d'):null;}catch(e){return null;}}
+function draw(){
+  var r=state.result;if(!r)return;
+  var cv=$('cv'),ctx=ctxOf(cv);
+  if(ctx){
+    ctx.clearRect(0,0,720,380);
+    var maxX=Math.max(r.bestRange*1.08,10),maxY=Math.max(r.apex*1.25,4);
+    function X(x){return 50+x/maxX*640;} function Y(y){return 335-y/maxY*295;}
+    ctx.strokeStyle='#92600f';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(30,335);ctx.lineTo(700,335);ctx.stroke();
+    ctx.fillStyle='#c9a86a';ctx.font='12px system-ui';
+    for(var d=0;d<=maxX;d+=Math.max(5,Math.round(maxX/6/5)*5)){ctx.fillText(d+'m',X(d)-8,355);
+      ctx.strokeStyle='rgba(146,96,15,.35)';ctx.beginPath();ctx.moveTo(X(d),335);ctx.lineTo(X(d),40);ctx.stroke();}
+    // ghost: best-sequence trajectory
+    var best=trajectory({speed:r.release.bestSpeed,angle:state.angle,height:state.height,airDrag:state.airDrag});
+    ctx.strokeStyle='rgba(148,163,184,.65)';ctx.setLineDash([6,5]);ctx.lineWidth=2;ctx.beginPath();
+    best.points.forEach(function(q,i){i?ctx.lineTo(X(q.x),Y(q.y)):ctx.moveTo(X(q.x),Y(q.y));});ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle='#94a3b8';ctx.fillText('最佳順序 '+r.bestRange.toFixed(1)+'m',X(r.bestRange)-90,Y(0)-8);
+    // actual
+    ctx.strokeStyle='#fbbf24';ctx.lineWidth=3.5;ctx.beginPath();
+    r.points.forEach(function(q,i){i?ctx.lineTo(X(q.x),Y(q.y)):ctx.moveTo(X(q.x),Y(q.y));});ctx.stroke();
+    // thrower schematic
+    ctx.strokeStyle='#fde68a';ctx.lineWidth=4;ctx.beginPath();
+    ctx.moveTo(X(0),Y(0));ctx.lineTo(X(0),Y(state.height*0.55));ctx.lineTo(X(0.4),Y(state.height));ctx.stroke();
+    ctx.fillStyle='#fde68a';ctx.beginPath();ctx.arc(X(0),Y(state.height*0.72),7,0,7);ctx.fill();
+    // animated projectile
+    var frac=(state.animT%1),idx=Math.min(r.points.length-1,Math.floor(frac*r.points.length)),q=r.points[idx];
+    if(q){ctx.fillStyle='#fff7ed';ctx.beginPath();ctx.arc(X(q.x),Y(q.y),8,0,7);ctx.fill();
+      ctx.strokeStyle='#b45309';ctx.stroke();}
+    ctx.fillStyle='#fbbf24';ctx.font='bold 15px system-ui';
+    ctx.fillText(r.range.toFixed(2)+' m',Math.min(620,X(r.range)-30),Y(0)-26);
+  }
+  var ch=$('chart'),c2=ctxOf(ch);
+  if(c2){
+    c2.clearRect(0,0,720,190);
+    SEGMENTS.forEach(function(s,i){
+      var y=28+i*40,peak=r.release.peaks[i],ideal=s.peakMs;
+      function TX(ms){return 110+(ms+80)/320*560;}
+      c2.fillStyle='#f5e3bb';c2.font='14px system-ui';c2.fillText(s.name,40,y+5);
+      c2.strokeStyle='rgba(201,168,106,.4)';c2.beginPath();c2.moveTo(110,y);c2.lineTo(670,y);c2.stroke();
+      // gaussian-ish activation bump around actual peak
+      c2.strokeStyle=s.color;c2.lineWidth=3;c2.beginPath();
+      for(var ms=-80;ms<=240;ms+=4){var amp=Math.exp(-Math.pow(ms-peak,2)/(2*38*38));
+        var px=TX(ms),py=y-amp*20;ms===-80?c2.moveTo(px,py):c2.lineTo(px,py);}
+      c2.stroke();
+      c2.fillStyle='#94a3b8';c2.fillRect(TX(ideal)-1,y-22,2,22);
+      c2.fillStyle=s.color;c2.beginPath();c2.arc(TX(peak),y-20,5,0,7);c2.fill();
+    });
+    c2.fillStyle='#c9a86a';c2.font='12px system-ui';c2.fillText('灰線 = 理想峰值時機；彩色峰 = 實際（近端→遠端依序最理想）',110,184);
+  }
+}
+function fmtErr(v){return (v>0?'+':'')+v+' ms';}
+function update(){
+  state.result=simulateThrow(state);var r=state.result;
+  $('angleV').textContent=state.angle+'°';$('heightV').textContent=state.height.toFixed(2)+' m';
+  $('baseV').textContent=state.baseSpeed.toFixed(1)+' m/s';
+  $('hipV').textContent=fmtErr(state.errors.hip);$('trunkV').textContent=fmtErr(state.errors.trunk);
+  $('armV').textContent=fmtErr(state.errors.arm);$('wristV').textContent=fmtErr(state.errors.wrist);
+  $('relSpeed').textContent=r.release.speed.toFixed(2);$('range').textContent=r.range.toFixed(2);
+  $('bestRange').textContent=r.bestRange.toFixed(2);$('loss').textContent=r.loss.toFixed(2);
+  $('flight').textContent=r.flightTime.toFixed(2);$('apex').textContent=r.apex.toFixed(2);
+  $('eff').textContent=(r.release.efficiency*100).toFixed(1)+'%';
+  $('optAngle').textContent=r.optimal.angle.toFixed(1);
+  $('verdict').textContent=r.loss<0.05?'🎯 動力鏈順序近乎完美：髖→軀幹→手臂→手腕峰值依序出現，距離幾乎無損失。'
+    :'⚠️ 時機誤差讓出手速度從 '+r.release.bestSpeed.toFixed(2)+' 降到 '+r.release.speed.toFixed(2)+' m/s，損失 '+r.loss.toFixed(2)+' m'
+     +(r.release.inversions?'，且有 '+r.release.inversions+' 處峰值順序顛倒（遠端比近端先到峰值）。':'。');
+  draw();
+}
+['angle','height','baseSpeed'].forEach(function(id){
+  $(id).addEventListener('input',function(e){state[id]=parseFloat(e.target.value);update();});});
+[['hipErr','hip'],['trunkErr','trunk'],['armErr','arm'],['wristErr','wrist']].forEach(function(pair){
+  $(pair[0]).addEventListener('input',function(e){state.errors[pair[1]]=parseFloat(e.target.value);update();});});
+$('airDrag').addEventListener('change',function(e){state.airDrag=e.target.checked;update();});
+$('preset').addEventListener('change',function(e){
+  var p=PRESETS[e.target.value];state.preset=e.target.value;
+  state.angle=p.angle;state.height=p.height;state.baseSpeed=p.baseSpeed;state.scale=p.scale;
+  $('angle').value=p.angle;$('height').value=p.height;$('baseSpeed').value=p.baseSpeed;update();});
+$('perfectBtn').addEventListener('click',function(){
+  state.errors={hip:0,trunk:0,arm:0,wrist:0};
+  ['hipErr','trunkErr','armErr','wristErr'].forEach(function(id){$(id).value=0;});update();});
+$('messBtn').addEventListener('click',function(){
+  ['hip','trunk','arm','wrist'].forEach(function(k){
+    state.errors[k]=Math.round((Math.random()*200-100)/5)*5;});
+  $('hipErr').value=state.errors.hip;$('trunkErr').value=state.errors.trunk;
+  $('armErr').value=state.errors.arm;$('wristErr').value=state.errors.wrist;update();});
+var last=0;
+function loop(ts){state.animT+=((ts-last)||16)/2800;last=ts;draw();
+  if(typeof requestAnimationFrame==='function')requestAnimationFrame(loop);}
+update();
+if(typeof requestAnimationFrame==='function')requestAnimationFrame(loop);
+window.__app={SEGMENTS:SEGMENTS,PRESETS:PRESETS,timingFactor:timingFactor,releaseSpeed:releaseSpeed,
+  projectileRange:projectileRange,flightTime:flightTime,apexHeight:apexHeight,optimalAngle:optimalAngle,
+  trajectory:trajectory,simulateThrow:simulateThrow,state:state,update:update};
+})();
+</script></body></html>
